@@ -377,7 +377,7 @@ EXPECTED = {
     "rs_vuln.rs": {"SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006",
                    "SQLI007", "CMD007", "TLS001", "TLS003", "CRY001", "CRY002", "CRY006",
                    "PATH001", "PATH002", "REDOS001", "PERM001", "BIND001", "HDR001", "CORS001", "CORS002", "JWT002", "COOKIE001", "JWT001", "NOSQL001", "SSRF001", "TIMEOUT001", "CRY007", "CRY004",
-                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "TLS002", "XPATH001"},
+                   "SSTI001", "SSH001", "LDAP001", "AUTH001", "CSRF001", "TLS002", "XPATH001", "XSS005"},
     "Dockerfile_vuln": {"DOCK001", "DOCK002", "DOCK003", "DOCK004", "DOCK005",
                         "SEC001", "SEC002", "SEC003", "SEC004", "SEC005", "SEC006"},
     "vue_vuln.vue": {"EVAL001"},
@@ -502,7 +502,7 @@ PINNED_MATRIX = {
     ("TLS005", "cs"), ("TMO001", "go"), ("UPL001", "cs"), ("UPL001", "go"), ("UPL001", "js"),
     ("UPL001", "php"), ("UPL001", "py"), ("UPL001", "rb"), ("XPATH001", "js"), ("XPATH001", "php"),
     ("XPATH001", "py"), ("XPATH001", "rb"), ("XSS001", "js"), ("XSS002", "js"), ("XSS003", "js"),
-    ("XSS004", "php"), ("XSS005", "go"), ("XSS005", "js"), ("XSS005", "py"), ("XSS006", "py"),
+    ("XSS004", "php"), ("XSS005", "go"), ("XSS005", "js"), ("XSS005", "py"), ("XSS005", "rs"), ("XSS006", "py"),
     ("XSS007", "rb"), ("XSS008", "cs"), ("XXE001", "php"), ("XXE001", "py"), ("XXE002", "js"),
     ("ZIP001", "go"), ("ZIP001", "js"), ("ZIP001", "php"), ("ZIP001", "py"),
     ("ZIP001", "rb"), ("ZIP001", "cs"),
@@ -12052,12 +12052,14 @@ class TestCache(unittest.TestCase):
         TLS002 was ported to Rust (issue #841), and to 76 when
         CMP001 was ported to C# (issue #693), and to 77 when
         XPATH001 was ported to Rust (issue #837), and to 78 when
-        PERM001 was ported to C# (issue #839); the version-3
+        PERM001 was ported to C# (issue #839), and to 79 when
+        XSS005 was ported to Rust (issue #850); the version-3
         rejection behaviour is unchanged."""
         sys.path.insert(0, ROOT)
         import loophalt
-        self.assertEqual(loophalt.CACHE_VERSION, 78,
-                         "CACHE_VERSION must be 78 after the PERM001 C# "
+        self.assertEqual(loophalt.CACHE_VERSION, 79,
+                         "CACHE_VERSION must be 79 after the XSS005 Rust "
+                         "port (issue #850) landed on top of the PERM001 C# "
                          "port (issue #839) landed on top of the XPATH001 Rust port "
                          "(issue #837) landed on top of the CMP001 C# port "
                          "(issue #693) landed on top of the TLS002 Rust port "
@@ -17566,6 +17568,53 @@ class TestPerm001Cs(unittest.TestCase):
             'FileSystemRights.FullControl, AccessControlType.Allow)";\n'
         )
         self.assertEqual(self._scan_cs(clean), [])
+
+class TestXss005Rust(unittest.TestCase):
+    """Issue #850: XSS005 Rust Tera/Askama `| safe` inline templates."""
+
+    def _scan_rs(self, src):
+        sys.path.insert(0, ROOT)
+        import loophalt
+        with tempfile.NamedTemporaryFile(
+                suffix=".rs", mode="w", delete=False) as tmp:
+            tmp.write(src)
+            path = tmp.name
+        try:
+            return [f for f in loophalt.scan_file(path)
+                    if f.rule_id == "XSS005"]
+        finally:
+            os.unlink(path)
+
+    def test_safe_on_variable_fires_high(self):
+        cases = [
+            "use tera::{Tera, Context};\n"
+            "fn page(name: &str, ctx: &Context) -> String {\n"
+            "    let mut tera = Tera::default();\n"
+            '    tera.render_str("Hello {{ name | safe }}", ctx).unwrap()\n}\n',
+            "use tera::{Tera, Context};\n"
+            "fn page(ctx: &Context) {\n"
+            '    let tpl = "<div>{{ bio|safe }}</div>";\n'
+            "    let mut tera = Tera::default();\n"
+            "    let _ = tera.render_str(tpl, ctx).unwrap();\n}\n",
+            "use askama::Template;\n"
+            '#[template(source = "Hello {{ name | safe }}", ext = "html")]\n'
+            "struct Page { name: String }\n",
+        ]
+        for src in cases:
+            hits = self._scan_rs(src)
+            self.assertEqual(len(hits), 1, f"expected 1 XSS005 for:\n{src}")
+            self.assertEqual(hits[0].severity, "high")
+
+    def test_literal_escaped_and_comment_silent(self):
+        clean = (
+            "use tera::{Tera, Context};\n"
+            "fn page(ctx: &Context) {\n"
+            "    let mut tera = Tera::default();\n"
+            '    let _a = tera.render_str("Hello {{ name }}", ctx).unwrap();\n'
+            '    let _b = tera.render_str("{{ name | escape | safe }}", ctx).unwrap();\n'
+            '    // let _c = tera.render_str("{{ name | safe }}", ctx).unwrap();\n'
+            "}\n")
+        self.assertEqual(self._scan_rs(clean), [])
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
