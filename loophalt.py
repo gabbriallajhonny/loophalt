@@ -246,6 +246,10 @@ CACHE_VERSION = 77
 # FileSystemAccessRule grants of FullControl/Modify/Write to Everyone
 # are now reported and caches need rescanning.
 CACHE_VERSION = 78
+# v79: HDR002 now checks C# files (issue #855), so previously silent
+# ASP.NET Response.Headers weak values are now reported and caches
+# need rescanning.
+CACHE_VERSION = 79
 
 # Home of the rule docs: the README rules table carries one named anchor
 # per rule (<a name="rule-sec001">), so every rule links to its own row.
@@ -14260,8 +14264,9 @@ def rule_HDR002(ctx):
     three headers it can judge from one line: an HSTS max-age below
     one year (or missing entirely), a CSP containing 'unsafe-inline'
     / 'unsafe-eval', and an X-Frame-Options value other than DENY /
-    SAMEORIGIN. Same languages and entrypoint gating as HDR001
-    (js/py/go); a bare mention in a comment stays silent.
+    SAMEORIGIN. Same entrypoint gating as HDR001 for js/py/go, plus
+    C# served apps (issue #855); a bare mention in a comment stays
+    silent.
     """
     text = "\n".join(ctx.lines)
     if ctx.lang == "js":
@@ -14278,6 +14283,17 @@ def rule_HDR002(ctx):
         if not re.search(r"ListenAndServe(TLS)?\s*\(|ServeTLS\s*\(|http\.Server\s*\{|"
                          r"http\.HandleFunc\s*\(|(?:http|mux)\.Handle\s*\(|"
                          r"mux\.NewRouter\s*\(|http\.NewServeMux\s*\(", text):
+            return []
+    elif ctx.lang == "cs":
+        # ASP.NET served app (issue #855): a minimal-API builder /
+        # app.Use middleware / a controller. A plain class that merely
+        # mentions Response.Headers is not a served app.
+        if not re.search(
+                r"WebApplication\s*\.\s*Create(?:Builder)?\s*\(|"
+                r"new\s+WebApplicationBuilder\b|"
+                r"\bapp\s*\.\s*Use\s*\(|"
+                r"\bController(?:Base)?\b|"
+                r"\bIApplicationBuilder\b|\bHttpContext\b", text):
             return []
     else:
         return []
@@ -18205,7 +18221,7 @@ RULES = [
     ("LOG002", ("js", "py", "go", "php", "rb", "cs"), rule_LOG002),
     ("LDAP001", ("js", "py", "php", "rb", "cs", "rs"), rule_LDAP001),
     ("HDR001", ("js", "py", "go", "php", "cs", "rs"), rule_HDR001),
-    ("HDR002", ("js", "py", "go"), rule_HDR002),
+    ("HDR002", ("js", "py", "go", "cs"), rule_HDR002),
     ("SSTI001", ("js", "py", "go", "php", "rb", "rs"), rule_SSTI001),
     ("COOKIE001", ("js", "py", "php", "rb", "rs"), rule_COOKIE001),
     ("RAND004", ("php",), rule_RAND004),
