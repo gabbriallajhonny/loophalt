@@ -266,3 +266,13 @@ fn xpath_fixed_lookup(doc: &sxd_document::dom::Document, user: &str) {
     let _v5 = sxd_xpath::evaluate_xpath(doc, &reassigned).unwrap();
     let _ = (_v, _v2, _v3, _e, _v4, _v5);
 }
+
+// XSS005 clean (issue #850): auto-escaped interpolation, a literal
+// marked safe, and a value escaped before `| safe` stay silent.
+fn profile_page_safe(tera: &mut tera::Tera, ctx: &tera::Context) -> String {
+    let _a = tera.render_str("Hello {{ name }}", ctx).unwrap(); // XSS005-safe: escaped
+    let _b = tera.render_str("{{ \"<b>static</b>\" | safe }}", ctx).unwrap(); // XSS005-safe: literal
+    let _c = tera.render_str("{{ name | escape | safe }}", ctx).unwrap(); // XSS005-safe: escaped first
+    // let _d = tera.render_str("{{ name | safe }}", ctx).unwrap(); // XSS005-safe: commented out
+    _a
+}
