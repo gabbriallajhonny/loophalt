@@ -341,3 +341,13 @@ fn xpath_user_lookup(doc: &sxd_document::dom::Document, user: &str) {
     let _v4 = sxd_xpath::evaluate_xpath(doc, &built).unwrap(); // XPATH001 (push_str build)
     let _ = (_v, _v2, _v3, _e, _v4);
 }
+
+// XSS005 (issue #850): Tera `| safe` on a template variable in an
+// inline template switches off automatic escaping.
+fn profile_page(tera: &mut tera::Tera, ctx: &tera::Context) -> String {
+    let _a = tera.render_str("Hello {{ name | safe }}", ctx).unwrap(); // XSS005
+    let tpl = "<div>{{ bio | safe }}</div>";
+    let _b = tera.render_str(tpl, ctx).unwrap(); // XSS005 (template in a variable)
+    let _c = tera::Tera::one_off("{{ comment.body|safe }}", ctx, true).unwrap(); // XSS005
+    _a
+}
